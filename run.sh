@@ -40,7 +40,7 @@ echo "✓ Dependencies installed"
 # Launch dashboard
 echo ""
 echo "🎯 Launching Streamlit dashboard..."
-echo "   Local URL: http://localhost:8501"
+echo "   Die aktuelle URL wird unten von Streamlit angezeigt."
 echo ""
 echo "Press Ctrl+C to stop the dashboard"
 echo ""

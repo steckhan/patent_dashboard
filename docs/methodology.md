@@ -4,6 +4,12 @@
 **Updated:** 2026-03-09  
 **Scope:** How patent data is collected, processed, and presented in the dashboard
 
+> This document contains historical dataset figures and source-coverage notes. For the
+> current scoring implementation and cross-source limitations, see the Scoring section
+> of `README.md`. The current model uses English and German keywords, available title,
+> abstract and IPC data, and does not translate text or use Orbit markers as score inputs.
+> Scores are not calibrated across sources and require expert review.
+
 ---
 
 ## Data Collection

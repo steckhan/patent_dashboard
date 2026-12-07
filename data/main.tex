@@ -1,0 +1,278 @@
+% ============================================================================
+%  Positionspapier KI-Roadmap – LaTeX-Vorlage
+%  Gliederung gemäß „Gliederungsvorschlag Positionspapier KI-Roadmap“
+%
+%  Kompilieren:  pdflatex → biber → pdflatex → pdflatex
+%                (oder: latexmk -pdf positionspapier.tex)
+%  Overleaf:     Compiler „pdfLaTeX“, Literatur wird automatisch mit biber
+%                verarbeitet.
+% ============================================================================
+
+\documentclass[
+  a4paper,
+  11pt,
+  parskip=half,        % Absätze durch Abstand statt Einzug
+  DIV=12,              % Satzspiegel
+  titlepage=false,     % Titel oben auf Seite 1
+  headings=normal
+]{scrartcl}
+
+% ----------------------------------------------------------------------------
+%  Schalter: Leitfragen anzeigen?
+%  \hinweisetrue  → Leitfragen aus dem Gliederungsvorschlag als graue Kästen
+%                   sichtbar, Fußzeile mit Seitenzählung und Zielumfang
+%  \hinweisefalse → saubere Endfassung ohne Kästen
+% ----------------------------------------------------------------------------
+\newif\ifhinweise
+\hinweisetrue
+
+% ----------------------------------------------------------------------------
+%  Pakete
+% ----------------------------------------------------------------------------
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[ngerman]{babel}
+\usepackage[autostyle]{csquotes}   % \enquote{…} → „…“
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{environ}
+\usepackage[most]{tcolorbox}
+\usepackage{lastpage}
+\usepackage[automark]{scrlayer-scrpage}
+
+\usepackage[
+  backend=biber,
+  style=authoryear,
+  maxcitenames=2,
+  uniquename=false,
+  uniquelist=false
+]{biblatex}
+\addbibresource{literatur.bib}
+
+\usepackage[hidelinks]{hyperref}
+
+% ----------------------------------------------------------------------------
+%  Hilfsbefehle
+% ----------------------------------------------------------------------------
+\definecolor{hinweisrahmen}{gray}{0.55}
+\definecolor{hinweisfond}{gray}{0.95}
+\definecolor{platzhalterfarbe}{gray}{0.45}
+
+% Leitfragen-Kasten: erscheint nur bei \hinweisetrue
+\NewEnviron{leitfragen}{%
+  \ifhinweise
+    \begin{tcolorbox}[
+      enhanced, breakable,
+      colback=hinweisfond, colframe=hinweisrahmen,
+      boxrule=0.4pt, arc=1pt,
+      left=6pt, right=6pt, top=4pt, bottom=4pt,
+      fontupper=\small\sffamily,
+      before skip=4pt, after skip=8pt
+    ]
+      \BODY
+    \end{tcolorbox}%
+  \fi
+}
+
+% Platzhaltertext (bleibt auch in der Endfassung sichtbar, damit nichts
+% vergessen wird – vor Abgabe alle \platzhalter{…} ersetzen)
+\newcommand{\platzhalter}[1]{{\color{platzhalterfarbe}\itshape [#1]}}
+
+% ----------------------------------------------------------------------------
+%  Kopf- und Fußzeile
+% ----------------------------------------------------------------------------
+\pagestyle{scrheadings}
+\clearpairofpagestyles
+\ihead{\small Positionspapier KI-Roadmap}
+\ohead{\small\headmark}
+\ifhinweise
+  \cfoot*{\small Seite \thepage\ von \pageref*{LastPage}%
+          \quad·\quad Zielumfang: 8\,±\,2 Seiten}
+\else
+  \cfoot*{\small\thepage}
+\fi
+
+% Warnung im Log, wenn der Zielumfang (max. 10 Seiten) überschritten wird.
+% Gezählt wird das gesamte Dokument inkl. Literaturverzeichnis.
+\AtEndDocument{%
+  \ifnum\value{page}>10
+    \PackageWarningNoLine{positionspapier}{%
+      Umfang \arabic{page} Seiten -- Zielumfang 8 +/- 2 Seiten ueberschritten}%
+  \fi
+}
+
+% ============================================================================
+%  1. Titel, Thema
+% ============================================================================
+\subject{Positionspapier KI-Roadmap}
+\title{\platzhalter{Titel}}
+\subtitle{\platzhalter{Thema / Themenfeld}}
+\author{\platzhalter{Autorinnen und Autoren}}
+\date{\platzhalter{Datum}}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{scrheadings}
+
+% ============================================================================
+%  2. Einleitung, Eingrenzung des Themenfelds und Relevanz
+% ============================================================================
+\section{Einleitung, Eingrenzung des Themenfelds und Relevanz}
+\label{sec:einleitung}
+
+\begin{leitfragen}
+  \enquote{Was} und \enquote{Warum}
+\end{leitfragen}
+
+\subsection{Fokus}
+\label{sec:fokus}
+
+\begin{leitfragen}
+  Welche spezifischen Aspekte der KI-Arbeitswelt werden hier adressiert?
+\end{leitfragen}
+
+\platzhalter{Text}
+
+\subsection{Gestaltungsaspekte}
+\label{sec:gestaltungsaspekte}
+
+\begin{leitfragen}
+  Welche Gestaltungselemente und -fragen sind in diesem Feld relevant
+  (z.\,B. Erhalt der Handlungsautonomie, Vermeidung von psychischer
+  Fehlbelastung, Förderung der Inklusion)?
+\end{leitfragen}
+
+\platzhalter{Text}
+
+\subsection{Schnittstellen}
+\label{sec:schnittstellen}
+
+\begin{leitfragen}
+  Welche Zusammenhänge bestehen zu weiteren Themenfeldern?
+  (z.\,B. KI ist systemisch -- Technik beeinflusst Organisation,
+  Organisation beeinflusst Gesundheit)
+\end{leitfragen}
+
+\platzhalter{Text}
+
+% ============================================================================
+%  3. Stand der Wissenschaft und Erfahrung aus der Praxis
+% ============================================================================
+\section{Stand der Wissenschaft und Erfahrung aus der Praxis}
+\label{sec:stand}
+
+\begin{leitfragen}
+  \enquote{Wo stehen wir?} -- Eine Bestandsaufnahme ohne regulatorischen
+  Fokus, rein auf die fachliche Ebene bezogen.
+\end{leitfragen}
+
+\subsection{Technologischer Reifegrad}
+\label{sec:reifegrad}
+
+\begin{leitfragen}
+  Welche KI-Anwendungen sind in diesem Bereich bereits Realität, welche
+  sind visionär?
+\end{leitfragen}
+
+\platzhalter{Text}
+
+\subsection{Erkenntnisstand}
+\label{sec:erkenntnisstand}
+
+\begin{leitfragen}
+  Was sagt die aktuelle Forschung über die Auswirkungen auf die
+  Beschäftigten? (Gibt es bereits Evidenz für positive oder negative
+  Effekte?)
+\end{leitfragen}
+
+\platzhalter{Text mit Belegen, z.\,B. \textcite{platzhalter2026} oder
+\parencite{platzhalter2026}}
+
+\subsection{Transferstand}
+\label{sec:transferstand}
+
+\begin{leitfragen}
+  Existieren bereits erprobte Gestaltungslösungen oder Leitfäden, die auf
+  KI übertragen werden können?
+\end{leitfragen}
+
+\paragraph{Ergänzende Erkenntnisse aus der Patentrecherche}
+Für die qualitative Patentauswertung zum technischen Arbeitsschutz wurden
+Titel und Kurzfassungen von 13 im Patent-Dashboard manuell als relevant
+bewerteten Orbit/FAMPAT-Patentfamilien betrachtet (Stand: 26. November 2026).
+Die Auswahl ist nicht repräsentativ und die Zahl der Familien ist nicht
+mit der Zahl unterschiedlicher technischer Ansätze gleichzusetzen.
+
+Die Dokumente beschreiben unterschiedliche Rollen für Sensorik und KI.
+Einige Ansätze koppeln die optische Personenerkennung in Gefahrenbereichen
+an einen Maschinen- oder Roboterstopp (z.\,B. IN202441097265 und US11629817).
+Andere unterstützen Beschäftigte durch Warnungen bei erkannten
+Sicherheitsverstößen (US20230410623) oder überwachen Gefahrenbereiche und
+Umgebungsparameter wie Gaskonzentrationen (IN202541005167). Weitere
+Ansätze nutzen Sensordaten für die anlagenweite Sicherheitsüberwachung
+mobiler Roboter und bewegter Maschinen (DE102021106584) oder für die
+Bewertung von Risiken in der Produktion (CN116911618).
+
+Für den Praxistransfer ist entscheidend, ob das System lediglich informiert
+oder warnt oder selbst in den Maschinenbetrieb eingreift. Davon hängt ab,
+welche Schutzreaktion und welche Absicherung bei Fehl- oder Nichterkennung
+nachzuweisen sind. Die Patentdokumente liefern Gestaltungsbeispiele;
+betriebliche Erprobung und Wirksamkeit lassen sich aus den Kurzfassungen
+nicht ableiten.
+
+% ============================================================================
+%  4. Handlungsbedarfe
+% ============================================================================
+\section{Handlungsbedarfe}
+\label{sec:handlungsbedarfe}
+
+\subsection{Analyse von Forschungs- und Gestaltungslücken}
+\label{sec:luecken}
+
+\begin{leitfragen}
+  \enquote{Was fehlt?} -- Wo fehlen uns belastbare Daten? Wo brauchen wir
+  neue Forschungsmethoden? Wo fehlen konkrete Prinzipien oder Grenzwerte
+  für die Praxis?
+\end{leitfragen}
+
+\platzhalter{Text}
+
+\subsection{Fachliche Positionierung}
+\label{sec:positionierung}
+
+\begin{leitfragen}
+  \enquote{Wofür stehen wir?} -- z.\,B. Was sind essentielle
+  Gestaltungskriterien und -ziele? Wie wird Potenzial gegenüber Risiken
+  gewichtet?
+\end{leitfragen}
+
+\platzhalter{Text}
+
+\subsection{Strategischer Handlungsbedarf und Empfehlungen}
+\label{sec:empfehlungen}
+
+\begin{leitfragen}
+  \enquote{Was ist zu tun?} -- Forschungsbedarf und praktischer sowie
+  regulativer Gestaltungsbedarf
+\end{leitfragen}
+
+\paragraph{Forschungsbedarf}
+\platzhalter{Text}
+
+\paragraph{Praktischer Gestaltungsbedarf}
+\platzhalter{Text}
+
+\paragraph{Regulativer Gestaltungsbedarf}
+\platzhalter{Text}
+
+% ============================================================================
+%  Literatur
+% ============================================================================
+\printbibliography[heading=bibintoc, title={Literatur}]
+
+\end{document}

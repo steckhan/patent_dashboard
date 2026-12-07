@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 import sys
 import sqlite3
+import os
 from collections import Counter
 import re
 
@@ -28,6 +29,32 @@ from data_utils import (
     calculate_statistics,
 )
 from review_store import DECISIONS, init_reviews, load_reviews, save_review
+from claude_summary import DEFAULT_CLAUDE_MODEL, generate_claude_summary
+from ollama_summary import generate_summary, list_local_models
+from whitepaper import (
+    TRANSFERSTAND_FAMILY_IDS,
+    TRANSFERSTAND_TEXT,
+    TRANSFERSTAND_TITLE,
+    WHITEPAPER_FINDINGS,
+    WHITEPAPER_INTRO,
+    WHITEPAPER_METHOD,
+    WHITEPAPER_PATENTS,
+    WHITEPAPER_STATE,
+    RELEVANT_INTRO,
+    RELEVANT_LIMITATIONS,
+    build_patent_overview_figure,
+    build_ollama_latex,
+    build_relevant_latex,
+    build_relevant_summary,
+    build_reviewed_jurisdiction_figure,
+    build_safety_concept_figure,
+    build_whitepaper_latex,
+    build_transferstand_latex,
+    build_transferstand_flow,
+    build_transferstand_matrix,
+    compile_relevant_records,
+    format_ollama_sources,
+)
 
 
 # Page configuration
@@ -70,6 +97,12 @@ st.markdown("""
 
 
 # Helper functions for new tabs
+def explained_chart(figure, explanation):
+    """Show a hover explanation without replacing Plotly's data-point tooltips."""
+    st.caption("About this chart", help=explanation)
+    st.plotly_chart(figure, use_container_width=True)
+
+
 def extract_keywords_from_titles(df, top_n=20):
     """
     Extract and count keywords from patent titles.
@@ -176,7 +209,8 @@ def apply_filters(df):
             "Select record levels",
             options=record_levels,
             default=record_levels,
-            key="record_levels"
+            key="record_levels",
+            help="Choose individual Google Patents publications or Orbit/FAMPAT patent families. They can overlap and are not necessarily unique inventions."
         )
         filtered_df = filter_by_multi_select(filtered_df, 'record_level', selected_record_levels)
     else:
@@ -193,7 +227,8 @@ def apply_filters(df):
             min_value=min_date.date(),
             max_value=max_date.date(),
             value=(min_date.date(), max_date.date()),
-            key="date_range"
+            key="date_range",
+            help="Filter by filing date. For Orbit/FAMPAT families, the earliest family publication date is used as a proxy for filing date."
         )
         filtered_df = filter_by_date_range(
             filtered_df,
@@ -209,7 +244,8 @@ def apply_filters(df):
         "Select sources",
         options=sources,
         default=sources,
-        key="sources"
+        key="sources",
+        help="Limit the dashboard to Google Patents publications, Orbit/FAMPAT families, or both."
     )
     filtered_df = filter_by_multi_select(filtered_df, 'source', selected_sources)
     
@@ -219,7 +255,8 @@ def apply_filters(df):
     selected_assignees = st.sidebar.multiselect(
         "Select assignees (normalized)",
         options=assignees,
-        key="assignees"
+        key="assignees",
+        help="Filter by applicant or patent holder after name variants have been normalized. Leave empty to include all."
     )
     if selected_assignees:
         filtered_df = filter_by_multi_select(filtered_df, 'assignee_normalized', selected_assignees)
@@ -231,7 +268,8 @@ def apply_filters(df):
         "Select jurisdictions",
         options=jurisdictions,
         default=jurisdictions,
-        key="jurisdictions"
+        key="jurisdictions",
+        help="Filter by the jurisdiction inferred from the record's patent number; Other includes unmapped prefixes."
     )
     filtered_df = filter_by_multi_select(filtered_df, 'jurisdiction', selected_jurisdictions)
     
@@ -241,7 +279,8 @@ def apply_filters(df):
     selected_queries = st.sidebar.multiselect(
         "Select queries",
         options=queries,
-        key="queries"
+        key="queries",
+        help="Filter by the search query associated with each record. Leave empty to include all."
     )
     if selected_queries:
         filtered_df = filter_by_multi_select(filtered_df, 'query', selected_queries)
@@ -253,7 +292,8 @@ def apply_filters(df):
         selected_priorities = st.sidebar.multiselect(
             "Select priority categories",
             options=priority_options,
-            key="priorities"
+            key="priorities",
+            help="Filter by the category derived from the automated priority score. These are screening estimates, not expert decisions."
         )
         if selected_priorities:
             filtered_df = filter_by_multi_select(filtered_df, 'priority_category', selected_priorities)
@@ -272,7 +312,8 @@ def apply_filters(df):
         selected_tech_fields = st.sidebar.multiselect(
             "Select technology fields",
             options=tech_options,
-            key="technology_fields"
+            key="technology_fields",
+            help="Filter by technology fields detected from keywords and available IPC codes. A record may belong to multiple fields."
         )
         if selected_tech_fields:
             tech_pattern = '|'.join(re.escape(field) for field in selected_tech_fields)
@@ -291,7 +332,8 @@ def apply_filters(df):
             max_value=3.0,
             value=(0.0, 3.0),
             step=0.1,
-            key="priority_score_range"
+            key="priority_score_range",
+            help="Filter by the weighted 0–3 heuristic combining AI, safety, regulatory, BAuA, market and criticality scores. Scores across sources are not directly comparable due to differences in language, IPC availability and record level."
         )
         filtered_df = filtered_df[
             (filtered_df['patent_priority_score'] >= score_min)
@@ -307,7 +349,8 @@ def apply_filters(df):
         selected_roles = st.sidebar.multiselect(
             "Select function classification",
             options=role_options,
-            key="functional_roles"
+            key="functional_roles",
+            help="Filter by the estimated function: assistance, possible safety component, or unclear. This is not a legal classification."
         )
         if selected_roles:
             filtered_df = filter_by_multi_select(filtered_df, 'functional_role', selected_roles)
@@ -321,7 +364,8 @@ def apply_filters(df):
             selected_family_statuses = st.sidebar.multiselect(
                 "Select family statuses",
                 options=family_status_options,
-                key="family_legal_statuses"
+                key="family_legal_statuses",
+                help="Filter by legal status supplied for Orbit/FAMPAT families. Selecting a status excludes records without family status."
             )
             if selected_family_statuses:
                 filtered_df = filter_by_multi_select(filtered_df, 'family_legal_status', selected_family_statuses)
@@ -337,7 +381,8 @@ def apply_filters(df):
             selected_family_states = st.sidebar.multiselect(
                 "Select family states",
                 options=family_state_options,
-                key="family_legal_states"
+                key="family_legal_states",
+                help="Filter by legal state supplied for Orbit/FAMPAT families. Selecting a state excludes records without family state."
             )
             if selected_family_states:
                 filtered_df = filter_by_multi_select(filtered_df, 'family_legal_state', selected_family_states)
@@ -364,7 +409,8 @@ def apply_filters(df):
             "Require markers",
             options=list(available_markers.keys()),
             format_func=lambda col: available_markers[col],
-            key="required_markers"
+            key="required_markers",
+            help="Require every selected marker from the Orbit/FAMPAT workbook. Selecting markers excludes records without them."
         )
         for marker_col in selected_markers:
             filtered_df = filtered_df[filtered_df[marker_col].fillna(False)]
@@ -395,6 +441,7 @@ def render_header():
         '<div class="baua-header">🔬 Patent Trends Dashboard</div>',
         unsafe_allow_html=True
     )
+    st.sidebar.caption("Hover over ⓘ icons for explanations. Hover over chart marks for values.")
     
     col1, col2 = st.columns([3, 1])
     with col1:
@@ -418,34 +465,52 @@ def render_overview_metrics(df):
     col1, col2, col3, col4 = st.columns(4)
     
     with col1:
-        st.metric("Total Patents", stats['total_patents'])
+        st.metric("Total Patents", stats['total_patents'], help="Number of filtered rows, including publications and families. Duplicates and overlaps can occur; this is not a count of unique inventions.")
     with col2:
-        st.metric("Unique Assignees", stats['unique_assignees'])
+        st.metric("Unique Assignees", stats['unique_assignees'], help="Number of distinct normalized applicant or patent-holder names in the filtered records.")
     with col3:
-        st.metric("Granted Patents", stats['patents_with_grants'])
+        st.metric("Granted Patents", stats['patents_with_grants'], help="Filtered records with a grant date or an Orbit/FAMPAT family status of GRANTED.")
     with col4:
-        st.metric("Pending Patents", stats['patents_pending'])
+        st.metric("Pending Patents", stats['patents_pending'], help="Filtered records not marked as granted. This does not establish that they are legally pending; status may be missing or different.")
 
     if 'patent_priority_score' in df.columns:
+        mixed_sources = df['source'].nunique() > 1
+        if mixed_sources:
+            st.warning(
+                "Priority and safety scores are not calibrated across sources. "
+                "Language, IPC coverage and publication-versus-family records can affect them; "
+                "a lower score does not mean a record is less relevant."
+            )
         score_col1, score_col2, score_col3, score_col4 = st.columns(4)
         with score_col1:
-            st.metric("Avg Priority Score", f"{df['patent_priority_score'].mean():.2f}")
+            if mixed_sources:
+                st.metric("Avg Priority Score", "See sources", help="A combined average is not shown because scores are not calibrated across sources. Source averages appear below.")
+            else:
+                st.metric("Avg Priority Score", f"{df['patent_priority_score'].mean():.2f}", help="Mean automated priority score (0–3) for filtered records. It is a screening heuristic, not an expert assessment.")
         with score_col2:
             watchlist_count = (df['priority_category'] == 'Strategischer Watchlist-Kandidat').sum()
-            st.metric("Watchlist Candidates", int(watchlist_count))
+            st.metric("Watchlist Candidates", int(watchlist_count), help="Records assigned the automated strategic watchlist candidate category. This is separate from the researcher's saved watchlist.")
         with score_col3:
             high_count = df['priority_category'].isin([
                 'Hohe Relevanz',
                 'Strategischer Watchlist-Kandidat'
             ]).sum()
-            st.metric("High Relevance", int(high_count))
+            st.metric("High Relevance", int(high_count), help="Records in the automated high-relevance or strategic-watchlist priority categories. Validate them through expert review.")
         with score_col4:
-            st.metric("Avg Safety Index", f"{df['industrial_ai_safety_index'].mean():.2f}")
+            st.metric("Avg Safety Index", "See sources" if mixed_sources else f"{df['industrial_ai_safety_index'].mean():.2f}", help="Mean 0–3 heuristic emphasizing safety function, machinery, safety, regulatory relevance and BAuA fit. A combined average is not shown for mixed sources.")
 
             if 'functional_role' in df.columns:
                 role_counts = df['functional_role'].value_counts()
                 role_summary = ', '.join(f"{role}: {count}" for role, count in role_counts.items())
                 st.caption(f"Function role: {role_summary}")
+        if mixed_sources:
+            source_scores = df.groupby('source')[['patent_priority_score', 'industrial_ai_safety_index']].mean()
+            source_scores = source_scores.rename(columns={
+                'patent_priority_score': 'Average priority score',
+                'industrial_ai_safety_index': 'Average safety index',
+            }).round(2)
+            st.caption("Source averages (not calibrated for cross-source comparison)")
+            st.dataframe(source_scores, use_container_width=True)
     
     # Key Insight callout
     if len(df) > 0:
@@ -460,14 +525,13 @@ def render_overview_metrics(df):
         
         insight_text = f"Top filer: **{top_assignee}** with {top_assignee_count} patents. Most active year: **{top_year}**. Grant rate: **{grant_rate:.0f}%**."
         if 'patent_priority_score' in df.columns:
-            top_priority = df.sort_values('patent_priority_score', ascending=False).iloc[0]
-            insight_text += f" Highest-priority patent: **{top_priority['patent_id']}** ({top_priority['patent_priority_score']:.2f})."
+            insight_text += " Priority scores are screening estimates; compare records within the same source and review them manually."
         st.info(f"💡 **Key Insight:** {insight_text}")
 
 
 def render_trend_dashboard(df):
     """View 1: Trend Dashboard - Filing and grant timeline analysis."""
-    st.header("📈 Trend Dashboard")
+    st.header("📈 Trend Dashboard", help="Trends in the filtered dataset, not a complete measure of worldwide patent activity. Family publication dates substitute for unavailable filing dates.")
     
     col1, col2 = st.columns(2)
     
@@ -486,7 +550,7 @@ def render_trend_dashboard(df):
             color_continuous_scale='Blues'
         )
         fig_filing.update_layout(height=400)
-        st.plotly_chart(fig_filing, use_container_width=True)
+        explained_chart(fig_filing, "Filtered records grouped by filing year. For Orbit/FAMPAT families, earliest publication year is a proxy. Recent years may be incomplete.")
     
     with col2:
         # Grant timeline by year (only granted patents)
@@ -504,7 +568,7 @@ def render_trend_dashboard(df):
             color_continuous_scale='Greens'
         )
         fig_grant.update_layout(height=400)
-        st.plotly_chart(fig_grant, use_container_width=True)
+        explained_chart(fig_grant, "Records with a recorded grant date, grouped by grant year. Families marked granted without a grant date are not included.")
     
     # Quarterly filing trend
     df_with_dates = df.dropna(subset=['filing_date']).copy()
@@ -522,7 +586,7 @@ def render_trend_dashboard(df):
             color_discrete_sequence=['#EF553B']
         )
         fig_quarterly.update_layout(height=400)
-        st.plotly_chart(fig_quarterly, use_container_width=True)
+        explained_chart(fig_quarterly, "Filtered records grouped by filing quarter; Orbit/FAMPAT family dates use earliest publication as a proxy.")
     
     # Grant Rate Over Time
     if 'is_granted' in df.columns:
@@ -543,7 +607,7 @@ def render_trend_dashboard(df):
             color_discrete_sequence=['#00CC96']
         )
         fig_grant_rate.update_layout(height=400)
-        st.plotly_chart(fig_grant_rate, use_container_width=True)
+        explained_chart(fig_grant_rate, "Percentage of records marked granted within each filing-year group. Recent applications may not have had time to be granted.")
     
     # Cumulative count area chart
     cumulative_by_year = df.groupby(df['filing_date'].dt.year).size().reset_index(name='count')
@@ -559,12 +623,12 @@ def render_trend_dashboard(df):
         color_discrete_sequence=['#636EFA']
     )
     fig_cumulative.update_layout(height=400)
-    st.plotly_chart(fig_cumulative, use_container_width=True)
+    explained_chart(fig_cumulative, "Running total of filtered records by filing year; family dates use earliest publication as a proxy.")
 
 
 def render_assignee_landscape(df):
     """View 2: Assignee Landscape - Top assignees and normalization."""
-    st.header("🏢 Assignee Landscape")
+    st.header("🏢 Assignee Landscape", help="Compare applicants or patent holders after known name variants are normalized. Counts reflect the current filters.")
     
     # Top assignees by normalized name
     top_assignees = df['assignee_normalized'].value_counts().head(15)
@@ -580,10 +644,10 @@ def render_assignee_landscape(df):
     )
     fig_assignees.update_yaxes(categoryorder='total ascending')
     fig_assignees.update_layout(height=500)
-    st.plotly_chart(fig_assignees, use_container_width=True)
+    explained_chart(fig_assignees, "The 15 normalized assignee names with the most filtered records. Name normalization may not capture every variant.")
     
     # Show comparison of raw vs normalized names
-    st.subheader("Raw vs. Normalized Assignee Names")
+    st.subheader("Raw vs. Normalized Assignee Names", help="Shows source names that were mapped to a different normalized name and their record counts.")
     
     comparison_data = []
     for raw_name in df['assignee'].unique():
@@ -613,7 +677,7 @@ def render_assignee_landscape(df):
 
 def render_jurisdiction_analysis(df):
     """View 3: Jurisdiction Analysis - Geographic distribution with choropleth."""
-    st.header("🌍 Jurisdiction Analysis")
+    st.header("🌍 Jurisdiction Analysis", help="Jurisdictions are inferred from patent-number prefixes; they do not necessarily represent inventor location or complete family coverage.")
     
     # Prepare data for choropleth map
     # Map jurisdiction codes to ISO 3166-1 alpha-3 codes for choropleth
@@ -623,6 +687,8 @@ def render_jurisdiction_analysis(df):
         'JP': 'JPN',
         'DE': 'DEU',
         'KR': 'KOR',
+        'IN': 'IND',
+        'BR': 'BRA',
     }
     
     jurisdiction_counts = df['jurisdiction'].value_counts().reset_index()
@@ -643,14 +709,14 @@ def render_jurisdiction_analysis(df):
             scope='world'
         )
         fig_choropleth.update_layout(height=500)
-        st.plotly_chart(fig_choropleth, use_container_width=True)
+        explained_chart(fig_choropleth, "Counts by inferred jurisdiction. The map displays US, CN, JP, DE, KR, IN and BR; see the table for EP, WO and Other.")
     
     # Full jurisdiction table with percentages (including EP, WO, Other)
     jurisdiction_table = df['jurisdiction'].value_counts().reset_index()
     jurisdiction_table.columns = ['Jurisdiction', 'Count']
     jurisdiction_table['Percentage'] = (jurisdiction_table['Count'] / jurisdiction_table['Count'].sum() * 100).round(1)
     
-    st.subheader("Jurisdiction Breakdown")
+    st.subheader("Jurisdiction Breakdown", help="Counts and percentages by inferred jurisdiction, including jurisdictions not shown on the map.")
     st.dataframe(
         jurisdiction_table,
         use_container_width=True,
@@ -660,7 +726,7 @@ def render_jurisdiction_analysis(df):
 
 def render_query_performance(df):
     """View 4: Query Performance - Search query analysis and overlap."""
-    st.header("🔎 Query Performance & Coverage")
+    st.header("🔎 Query Performance & Coverage", help="Compare the search queries associated with filtered source records. Query counts can include repeated patents.")
     
     col1, col2 = st.columns(2)
     
@@ -678,11 +744,11 @@ def render_query_performance(df):
         )
         fig_queries.update_xaxes(tickangle=45)
         fig_queries.update_layout(height=400)
-        st.plotly_chart(fig_queries, use_container_width=True)
+        explained_chart(fig_queries, "Number of filtered rows associated with each query. A patent may appear in more than one query.")
     
     with col2:
         # Query overlap analysis
-        st.subheader("Query Overlap Analysis")
+        st.subheader("Query Overlap Analysis", help="For each query, Unique Patents counts distinct patent IDs and Total Hits counts rows. This table does not show pairwise overlap between queries.")
         
         query_overlap = []
         unique_queries = df['query'].unique()
@@ -706,13 +772,14 @@ def render_query_performance(df):
         st.metric(
             "Unique Patents (across all queries)",
             unique_patents,
-            delta=f"{duplicate_ratio:.1f}% redundancy across queries"
+            delta=f"{duplicate_ratio:.1f}% redundancy across queries",
+            help="Distinct patent IDs across the filtered rows. Redundancy is the percentage of rows beyond the distinct-ID count; it can include duplicates beyond query overlap."
         )
 
 
 def render_competitive_intel(df):
     """View 6: Competitive Intel - Patent portfolio analysis by assignee."""
-    st.header("🏆 Competitive Intelligence")
+    st.header("🏆 Competitive Intelligence", help="Compare filtered records by normalized applicant and inferred jurisdiction, not complete company portfolios.")
     
     # Treemap: Patent portfolio by company
     treemap_data = df.groupby(['assignee_normalized', 'jurisdiction']).size().reset_index(name='count')
@@ -726,7 +793,7 @@ def render_competitive_intel(df):
         color_continuous_scale='RdYlGn'
     )
     fig_treemap.update_layout(height=500)
-    st.plotly_chart(fig_treemap, use_container_width=True)
+    explained_chart(fig_treemap, "Area represents the number of filtered records, grouped first by normalized applicant and then by inferred jurisdiction.")
     
     # Bubble chart: Innovation velocity
     bubble_data = df.groupby(['year_filed', 'assignee_normalized']).size().reset_index(name='count')
@@ -749,12 +816,12 @@ def render_competitive_intel(df):
         size_max=50
     )
     fig_bubble.update_layout(height=500)
-    st.plotly_chart(fig_bubble, use_container_width=True)
+    explained_chart(fig_bubble, "Bubble size and color show filtered record counts per filing year for the top ten applicants. Family dates use earliest publication as a proxy.")
     
     # Grant rate table
     grant_table = create_grant_rate_table(df)
     
-    st.subheader("Grant Rate Analysis by Company")
+    st.subheader("Grant Rate Analysis by Company", help="For each normalized applicant, grant rate is granted records divided by all records; average grant lag uses available filing and grant dates. Recent filings may not yet be granted.")
     st.dataframe(
         grant_table,
         use_container_width=True,
@@ -764,10 +831,10 @@ def render_competitive_intel(df):
 
 def render_abstract_intelligence(df):
     """View 7: Abstract Intelligence - Keyword analysis and search coverage."""
-    st.header("📝 Abstract Intelligence")
+    st.header("📝 Abstract Intelligence", help="Explore title keywords and query coverage. Despite the tab name, the keyword chart analyzes titles, not abstracts.")
     
     # Top keywords from titles
-    st.subheader("Top Keywords from Patent Titles")
+    st.subheader("Top Keywords from Patent Titles", help="Counts individual title words after lowercasing, punctuation removal and common-word filtering; this is not semantic analysis.")
     
     top_keywords = extract_keywords_from_titles(df, top_n=20)
     
@@ -786,12 +853,12 @@ def render_abstract_intelligence(df):
         )
         fig_keywords.update_yaxes(categoryorder='total ascending')
         fig_keywords.update_layout(height=500)
-        st.plotly_chart(fig_keywords, use_container_width=True)
+        explained_chart(fig_keywords, "The 20 most frequent retained words in filtered patent titles. A word repeated in a title is counted each time.")
     else:
         st.info("No keywords found in patents.")
     
     # Assignee-Query coverage heatmap
-    st.subheader("Search Query Coverage Matrix")
+    st.subheader("Search Query Coverage Matrix", help="Each cell counts filtered rows for one normalized applicant and query; only the top 15 applicants are shown.")
     st.markdown("Shows which assignees appear in which search queries (number of patents).")
     
     heatmap_df = create_assignee_query_heatmap(df, top_n_assignees=15)
@@ -804,7 +871,7 @@ def render_abstract_intelligence(df):
         aspect='auto'
     )
     fig_heatmap.update_layout(height=500)
-    st.plotly_chart(fig_heatmap, use_container_width=True)
+    explained_chart(fig_heatmap, "Color and hover values show row counts for each applicant-query pair. Darker cells indicate more records.")
     
     st.dataframe(
         heatmap_df.reset_index().rename(columns={'index': 'Assignee'}),
@@ -815,10 +882,28 @@ def render_abstract_intelligence(df):
 
 def render_regulatory_relevance(df):
     """View: BAuA and regulatory relevance scoring."""
-    st.header("⚖️ Regulatory & BAuA Relevance")
+    st.header("⚖️ Regulatory & BAuA Relevance", help="Automated screening estimates based on available title, abstract and IPC information. They are not legal conclusions or substitutes for expert review.")
     st.markdown(
         "Prioritization layer for patents that may matter for safe, human-centered and regulation-compliant Industrial AI systems."
     )
+    st.warning(
+        "Scores are not calibrated across sources: Google Patents publications and Orbit/FAMPAT "
+        "families have different text, languages and IPC coverage. A lower score does not mean "
+        "a record is less relevant. Compare within a source and use expert review."
+    )
+    with st.expander("Score coverage by source"):
+        coverage = df.assign(
+            has_abstract=df.get('abstract', pd.Series('', index=df.index)).fillna('').astype(str).str.strip().ne(''),
+            has_ipc=df.get('ipc_codes', pd.Series('', index=df.index)).fillna('').astype(str).str.strip().ne(''),
+        ).groupby('source').agg(
+            Records=('patent_id', 'size'),
+            **{'Average score': ('patent_priority_score', 'mean'),
+               'Records with abstract': ('has_abstract', 'sum'),
+               'Records with IPC codes': ('has_ipc', 'sum')}
+        ).reset_index()
+        coverage['Average score'] = coverage['Average score'].round(2)
+        st.dataframe(coverage, use_container_width=True, hide_index=True)
+        st.caption("Differences in averages can reflect input coverage, search strategy and record level, not just relevance.")
 
     score_columns = [
         'ai_relevance_score',
@@ -836,36 +921,36 @@ def render_regulatory_relevance(df):
     col1, col2 = st.columns(2)
 
     with col1:
-        priority_counts = df['priority_category'].value_counts().reset_index()
-        priority_counts.columns = ['priority_category', 'count']
+        priority_counts = df.groupby(['source', 'priority_category']).size().reset_index(name='count')
         fig_priority = px.bar(
             priority_counts,
             x='priority_category',
             y='count',
             title='Patent Priority Categories',
             labels={'priority_category': 'Priority', 'count': 'Number of Patents'},
+            facet_col='source',
             color='count',
             color_continuous_scale='Oranges'
         )
         fig_priority.update_xaxes(tickangle=30)
         fig_priority.update_layout(height=420)
-        st.plotly_chart(fig_priority, use_container_width=True)
+        explained_chart(fig_priority, "Categories derived from the weighted 0–3 priority score, shown separately by source. Differences can reflect coverage, not relevance.")
 
     with col2:
-        safety_counts = df['safety_index_category'].value_counts().reset_index()
-        safety_counts.columns = ['safety_index_category', 'count']
+        safety_counts = df.groupby(['source', 'safety_index_category']).size().reset_index(name='count')
         fig_safety = px.bar(
             safety_counts,
             x='safety_index_category',
             y='count',
             title='Industrial AI Safety Relevance Index',
             labels={'safety_index_category': 'Index Category', 'count': 'Number of Patents'},
+            facet_col='source',
             color='count',
             color_continuous_scale='RdYlGn_r'
         )
         fig_safety.update_xaxes(tickangle=30)
         fig_safety.update_layout(height=420)
-        st.plotly_chart(fig_safety, use_container_width=True)
+        explained_chart(fig_safety, "Categories from the 0–3 Industrial AI Safety Relevance Index, shown separately by source. Differences can reflect coverage, not relevance.")
 
     if 'functional_role' in df.columns:
         role_counts = df['functional_role'].value_counts().reset_index()
@@ -878,7 +963,7 @@ def render_regulatory_relevance(df):
             hole=0.35
         )
         fig_roles.update_layout(height=420)
-        st.plotly_chart(fig_roles, use_container_width=True)
+        explained_chart(fig_roles, "Estimated functional roles: assistance function, possible safety component, or unclear. Labels are heuristic, not legal classifications.")
 
     score_means = df[available_scores].mean().reset_index()
     score_means.columns = ['dimension', 'average_score']
@@ -896,10 +981,12 @@ def render_regulatory_relevance(df):
         polar=dict(radialaxis=dict(visible=True, range=[0, 3])),
         height=500
     )
-    st.plotly_chart(fig_radar, use_container_width=True)
+    explained_chart(fig_radar, "Mean scores for six screening dimensions across the filtered records. Each axis runs from 0 to 3; the profile is not an expert judgment.")
 
-    st.subheader("Top Watchlist Candidates")
+    st.subheader("Screening Candidates by Source", help="Up to 20 records per source, sorted by automated priority score and then safety index within that source. These are suggestions, not the researcher's saved watchlist.")
     watchlist_columns = [
+        'source',
+        'record_level',
         'patent_id',
         'title',
         'assignee_normalized',
@@ -916,12 +1003,12 @@ def render_regulatory_relevance(df):
     ]
     watchlist_columns = [col for col in watchlist_columns if col in df.columns]
     watchlist_df = df.sort_values(
-        ['patent_priority_score', 'industrial_ai_safety_index'],
-        ascending=False
-    )[watchlist_columns].head(20)
+        ['source', 'patent_priority_score', 'industrial_ai_safety_index'],
+        ascending=[True, False, False]
+    ).groupby('source', sort=False).head(20)[watchlist_columns]
     st.dataframe(watchlist_df, use_container_width=True, height=460)
 
-    st.subheader("Technology Fields by Priority")
+    st.subheader("Technology Fields by Priority", help="Counts records by detected technology field and automated priority category. One record may appear in multiple fields.")
     exploded = df.assign(
         technology_field=df['technology_fields'].astype(str).str.split(', ')
     ).explode('technology_field')
@@ -937,7 +1024,7 @@ def render_regulatory_relevance(df):
         )
         fig_tech_priority.update_xaxes(tickangle=35)
         fig_tech_priority.update_layout(height=500)
-        st.plotly_chart(fig_tech_priority, use_container_width=True)
+        explained_chart(fig_tech_priority, "Stacked counts for each detected technology field, split by automated priority category. Records may contribute to multiple fields.")
 
     with st.expander("Scoring model"):
         st.markdown(
@@ -948,15 +1035,19 @@ def render_regulatory_relevance(df):
 
             The Industrial AI Safety Relevance Index emphasizes KI as safety-relevant
             component, machine/work-equipment proximity, potential worker impact,
-            regulatory relevance and BAuA fit. Current scoring is heuristic because
-            the dataset does not yet include abstracts or IPC codes.
+            regulatory relevance and BAuA fit. Scoring uses available title, abstract
+            and IPC information. Missing data and language differences can affect the
+            results; expert review is needed. German and English keywords are matched
+            directly; no machine translation is used. Orbit workbook markers are shown
+            separately and do not automatically raise the score. Scores are not calibrated
+            across sources and a low score is not evidence of low relevance.
             """
         )
 
 
 def render_family_intelligence(df):
     """View: Orbit/FAMPAT family-level status and marker analysis."""
-    st.header("👪 Family Intelligence")
+    st.header("👪 Family Intelligence", help="Analysis of filtered Orbit/FAMPAT patent-family records and workbook-provided legal status and markers.")
 
     if 'record_level' not in df.columns:
         st.info("No patent-family records available.")
@@ -969,14 +1060,14 @@ def render_family_intelligence(df):
 
     col1, col2, col3, col4 = st.columns(4)
     with col1:
-        st.metric("Patent Families", len(family_df))
+        st.metric("Patent Families", len(family_df), help="Number of filtered records at patent-family level. A family groups related patent publications.")
     with col2:
-        st.metric("Alive Families", int((family_df.get('family_legal_state') == 'ALIVE').sum()))
+        st.metric("Alive Families", int((family_df.get('family_legal_state') == 'ALIVE').sum()), help="Families whose workbook legal state is ALIVE. Verify current legal status in the source.")
     with col3:
-        st.metric("Granted Families", int((family_df.get('family_legal_status') == 'GRANTED').sum()))
+        st.metric("Granted Families", int((family_df.get('family_legal_status') == 'GRANTED').sum()), help="Families whose workbook legal status is GRANTED; this is a family-level label, not a count of individual grants.")
     with col4:
         avg_family_size = family_df['family_member_count'].mean() if 'family_member_count' in family_df.columns else 0
-        st.metric("Avg Family Size", f"{avg_family_size:.1f}")
+        st.metric("Avg Family Size", f"{avg_family_size:.1f}", help="Mean number of listed family members across filtered family records.")
 
     col1, col2 = st.columns(2)
     with col1:
@@ -992,7 +1083,7 @@ def render_family_intelligence(df):
             color_continuous_scale='Blues'
         )
         fig_status.update_layout(height=400)
-        st.plotly_chart(fig_status, use_container_width=True)
+        explained_chart(fig_status, "Counts of filtered families by legal status as supplied in the workbook. Verify current status in the original source.")
 
     with col2:
         state_counts = family_df['family_legal_state'].value_counts().reset_index()
@@ -1005,7 +1096,7 @@ def render_family_intelligence(df):
             hole=0.35
         )
         fig_state.update_layout(height=400)
-        st.plotly_chart(fig_state, use_container_width=True)
+        explained_chart(fig_state, "Share of filtered families by workbook legal state, such as ALIVE. Verify current status in the original source.")
 
     marker_columns = {
         'marker_person': 'Person',
@@ -1034,7 +1125,7 @@ def render_family_intelligence(df):
             color_continuous_scale='Oranges'
         )
         fig_markers.update_layout(height=450)
-        st.plotly_chart(fig_markers, use_container_width=True)
+        explained_chart(fig_markers, "Number of filtered families carrying each workbook marker. A family may have several markers.")
 
         marker_matrix = family_df[list(available_markers.keys())].fillna(False).astype(int)
         cooccurrence = marker_matrix.T.dot(marker_matrix)
@@ -1048,13 +1139,13 @@ def render_family_intelligence(df):
             aspect='auto'
         )
         fig_cooccurrence.update_layout(height=550)
-        st.plotly_chart(fig_cooccurrence, use_container_width=True)
+        explained_chart(fig_cooccurrence, "Each cell counts families with both markers. Diagonal cells count families with that marker.")
 
     col1, col2 = st.columns(2)
     with col1:
         top_applicants = family_df['assignee_normalized'].value_counts().head(15).reset_index()
         top_applicants.columns = ['Applicant', 'Patent Families']
-        st.subheader("Top Applicants")
+        st.subheader("Top Applicants", help="The 15 normalized applicant names with the most filtered family records.")
         st.dataframe(top_applicants, use_container_width=True, height=420)
 
     with col2:
@@ -1067,13 +1158,20 @@ def render_family_intelligence(df):
                 nbins=12
             )
             fig_family_size.update_layout(height=420)
-            st.plotly_chart(fig_family_size, use_container_width=True)
+            explained_chart(fig_family_size, "Distribution of the number of listed members per filtered family; bars group families into size ranges.")
 
 
 def render_review_queue(df, reviews):
     """Review source records one at a time and export annotated research results."""
-    st.header("📝 Review Queue")
+    st.header("📝 Review Queue", help="Review and annotate individual source records. Assessments are stored in the local SQLite database and are separate from automated scores.")
     st.caption("Human assessments are saved locally; automated priority scores are screening aids only.")
+    st.caption(
+        f"Loaded {len(reviews)} saved assessment(s) from data/reviews.sqlite3. "
+        "Choose Relevant, Not relevant, Needs follow-up, Watchlist or All to see saved work; "
+        "sidebar filters also apply."
+    )
+    if st.button("Reload saved assessments", help="Read saved assessments from the local database again. They are also reloaded automatically on every dashboard rerun."):
+        st.rerun()
 
     # The same publication can appear in multiple search results; review each source record once.
     records = df.drop_duplicates(subset=['source', 'record_level', 'patent_id']).copy()
@@ -1094,17 +1192,18 @@ def render_review_queue(df, reviews):
     ]
     reviewed = int((records['review_decision'] != 'Unreviewed').sum())
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Reviewed", reviewed)
-    c2.metric("Remaining", len(records) - reviewed)
-    c3.metric("Relevant", int((records['review_decision'] == 'Relevant').sum()))
-    c4.metric("On Watchlist", int(records['on_watchlist'].sum()))
+    c1.metric("Reviewed", reviewed, help="Unique filtered source records with a saved decision other than Unreviewed.")
+    c2.metric("Remaining", len(records) - reviewed, help="Unique filtered source records still marked Unreviewed, including records with watchlist notes but no decision.")
+    c3.metric("Relevant", int((records['review_decision'] == 'Relevant').sum()), help="Unique filtered source records manually marked Relevant by the researcher.")
+    c4.metric("On Watchlist", int(records['on_watchlist'].sum()), help="Unique filtered source records manually flagged for follow-up, regardless of decision. This is separate from automated watchlist candidates.")
     st.progress(reviewed / len(records))
 
     view = st.radio(
         "Queue", ['Unreviewed', 'Needs follow-up', 'Relevant', 'Not relevant', 'Watchlist', 'All'],
-        horizontal=True, key='review_queue_view'
+        horizontal=True, key='review_queue_view',
+        help="Choose which saved decision or watchlist to browse. All includes reviewed and unreviewed records; sidebar filters still apply."
     )
-    search = st.text_input("Find a record", placeholder="Patent ID, title or applicant", key='review_search')
+    search = st.text_input("Find a record", placeholder="Patent ID, title or applicant", key='review_search', help="Search within the selected queue by patent ID, title or normalized applicant.")
     queue = records if view == 'All' else records[
         records['on_watchlist'] if view == 'Watchlist' else records['review_decision'] == view
     ]
@@ -1115,7 +1214,17 @@ def render_review_queue(df, reviews):
             | queue['assignee_normalized'].astype(str).str.contains(search, case=False, regex=False, na=False)
         )
         queue = queue[mask]
-    queue = queue.sort_values('patent_priority_score', ascending=False, na_position='last')
+    order = st.selectbox(
+        "Queue order", ["Group by source, then score", "Score across sources", "Patent ID"],
+        help="The default ranks within each source. Cross-source scores are not calibrated and should not be treated as a fair ranking."
+    )
+    if order == "Group by source, then score":
+        queue = queue.sort_values(['source', 'patent_priority_score'], ascending=[True, False], na_position='last')
+    elif order == "Score across sources":
+        st.warning("Scores across sources are not directly comparable; lower scores can reflect missing IPC codes or language coverage.")
+        queue = queue.sort_values('patent_priority_score', ascending=False, na_position='last')
+    else:
+        queue = queue.sort_values('patent_id')
 
     if queue.empty:
         st.info("No records in this queue. Choose another view or adjust your filters.")
@@ -1125,7 +1234,7 @@ def render_review_queue(df, reviews):
         selected = st.selectbox(
             f"Select record ({len(keys)} results)", keys,
             format_func=lambda key: f"{key[2]} · {str(by_key[key]['title'])[:75]} · {key[0]} ({key[1]})",
-            key='review_selected'
+            key='review_selected', help="Select a record from the current queue. The Queue order control determines how records are sorted."
         )
         row = by_key[selected]
         existing = reviews.get(selected, {})
@@ -1136,15 +1245,42 @@ def render_review_queue(df, reviews):
             st.link_button("Open source record", str(row['url']))
         col1, col2 = st.columns(2)
         with col1:
-            st.write(f"**Heuristic priority score:** {row.get('patent_priority_score', 'n/a')}")
+            st.markdown(
+                f"**Heuristic priority score:** {row.get('patent_priority_score', 'n/a')}",
+                help="A 0–3 weighted screening estimate based on available title, abstract and IPC signals. "
+                     "It is not an expert assessment; a low score does not mean a record is irrelevant. "
+                     "Scores are not calibrated across sources and should be reviewed within each source. "
+                     "Expand Score breakdown for the component weights.",
+            )
             st.write(f"**Score rationale:** {row.get('score_comment', 'n/a')}")
             st.write(f"**Technology fields:** {row.get('technology_fields', 'n/a')}")
+            st.caption("Compare scores within the same source; language and IPC coverage can affect results.")
+            with st.expander("Score breakdown"):
+                for label, column, weight in [
+                    ('AI relevance', 'ai_relevance_score', '20%'),
+                    ('Safety relevance', 'safety_relevance_score', '25%'),
+                    ('Regulatory relevance', 'regulatory_relevance_score', '20%'),
+                    ('BAuA fit', 'baua_fit_score', '20%'),
+                    ('Market readiness', 'market_readiness_score', '10%'),
+                    ('Criticality', 'criticality_score', '5%'),
+                ]:
+                    st.write(f"{label}: {row.get(column, 'n/a')} / 3 (weight {weight})")
+                st.caption("Heuristic keyword and available IPC signals; workbook markers are not included in the score.")
         with col2:
             st.write(f"**Jurisdiction:** {row.get('jurisdiction', 'n/a')}")
             if selected[1] == 'Patent Family':
                 st.write(f"**Family status:** {row.get('family_legal_status', 'n/a')}")
                 st.write(f"**Family state:** {row.get('family_legal_state', 'n/a')}")
                 st.write(f"**Family members:** {row.get('family_members', 'n/a')}")
+                marker_labels = {
+                    'marker_person': 'Person', 'marker_robot': 'Roboter',
+                    'marker_ml_vision': 'ML/Bildauswertung', 'marker_stop': 'Stop',
+                    'marker_safety': 'Schutz/Sicherheit', 'marker_ai': 'KI',
+                    'marker_hazard': 'Gefahr', 'marker_industrial_machine': 'Industriemaschine',
+                    'marker_camera': 'Kamera',
+                }
+                markers = [label for col, label in marker_labels.items() if pd.notna(row.get(col)) and bool(row.get(col))]
+                st.write(f"**Workbook markers:** {', '.join(markers) if markers else 'None'}")
             else:
                 st.write(f"**Filing date:** {row.get('filing_date', 'n/a')}")
         if isinstance(row.get('abstract'), str) and row['abstract'].strip():
@@ -1153,23 +1289,24 @@ def render_review_queue(df, reviews):
 
         with st.form(f"review_form_{selected[0]}_{selected[1]}_{selected[2]}"):
             decision = st.selectbox("Researcher decision", DECISIONS,
-                                    index=DECISIONS.index(existing.get('decision', 'Unreviewed')))
-            rationale = st.text_area("Rationale / evidence", value=existing.get('rationale', ''))
-            tags = st.text_input("Tags (comma-separated)", value=existing.get('tags', ''))
-            watchlist = st.checkbox("Add to watchlist", value=bool(existing.get('watchlist', False)))
-            next_action = st.text_input("Next action", value=existing.get('next_action', ''))
-            submitted = st.form_submit_button("Save assessment", type='primary')
+                                    index=DECISIONS.index(existing.get('decision', 'Unreviewed')),
+                                    help="Your manual assessment of this record; independent of its automated score.")
+            rationale = st.text_area("Rationale / evidence", value=existing.get('rationale', ''), help="Record the evidence and reasoning behind your assessment.")
+            tags = st.text_input("Tags (comma-separated)", value=existing.get('tags', ''), help="Optional free-text labels to help organize or export your assessments.")
+            watchlist = st.checkbox("Add to watchlist", value=bool(existing.get('watchlist', False)), help="Manually flag this record for follow-up, independently of its automated priority category.")
+            next_action = st.text_input("Next action", value=existing.get('next_action', ''), help="Optional reminder of what to investigate or do next.")
+            submitted = st.form_submit_button("Save assessment", type='primary', help="Save the decision, notes, tags and watchlist flag to the local review database.")
         if submitted:
             save_review(*selected, decision, rationale, tags, watchlist, next_action)
             st.rerun()
         def select_next_record():
             st.session_state['review_selected'] = keys[(keys.index(selected) + 1) % len(keys)]
 
-        st.button("Next record", disabled=len(keys) < 2, on_click=select_next_record)
+        st.button("Next record", disabled=len(keys) < 2, on_click=select_next_record, help="Move to the next record in the current queue. Save your assessment first.")
         if existing.get('reviewed_at'):
             st.caption(f"Last reviewed: {existing['reviewed_at']}")
 
-    st.subheader("Export assessments")
+    st.subheader("Export assessments", help="Download reviewed records, or watchlisted records when the Watchlist queue is selected. The export follows sidebar filters.")
     export = records[['source', 'record_level', 'patent_id', 'title',
                       'assignee_normalized', 'url', 'patent_priority_score']].copy()
     for column in ['decision', 'rationale', 'tags', 'watchlist', 'next_action', 'reviewed_at']:
@@ -1187,10 +1324,10 @@ def render_review_queue(df, reviews):
 
 def render_detail_table(df):
     """View 5: Detail Table - Searchable with abstract expanders and clickable links."""
-    st.header("📋 Patent Details")
+    st.header("📋 Patent Details", help="Browse source metadata, scores and available abstracts for filtered records; expand a record to see details and source links.")
     
     # Text search
-    search_text = st.text_input("🔍 Search patents by title or assignee", placeholder="e.g., 'Nvidia' or 'safety'")
+    search_text = st.text_input("🔍 Search patents by title or assignee", placeholder="e.g., 'Nvidia' or 'safety'", help="Search the already-filtered records by title or normalized applicant.")
     
     if search_text:
         search_df = df[
@@ -1311,7 +1448,7 @@ def render_detail_table(df):
     
     # Export functionality
     st.markdown("---")
-    st.subheader("📥 Export Data")
+    st.subheader("📥 Export Data", help="Download the records currently shown after sidebar filters and the details search. Review notes are exported separately from Review Queue.")
     
     col1, col2 = st.columns(2)
     
@@ -1327,6 +1464,431 @@ def render_detail_table(df):
     
     with col2:
         st.caption(f"Showing {len(search_df)} of {len(df)} patents")
+
+
+def render_whitepaper(df, reviews):
+    """Present the editorial selection or a snapshot of relevant source records."""
+    st.header("📄 Stand der Wissenschaft und Erfahrung aus der Praxis")
+    st.caption("Arbeitsentwurf für die AG · Patentanalyse auf Grundlage der Quelldatensätze")
+    mode = st.radio(
+        "Grundlage des Whitepapers",
+        ["Redaktionelle Auswahl", "Relevant markierte Patente"],
+        horizontal=True, key='whitepaper_mode',
+        help="Die redaktionelle Auswahl ist fest. Die zweite Option erstellt eine "
+             "Momentaufnahme aller gespeicherten Relevant-Bewertungen, unabhängig von Seitenfiltern.",
+    )
+    if mode == "Relevant markierte Patente":
+        st.caption(
+            "Alle gespeicherten Relevant-Bewertungen, zuletzt bewertet zuerst. "
+            "Die Zusammenfassung kombiniert vorhandene redaktionelle Texte, regelbasierte "
+            "Themenhinweise und Originalauszüge; sie ist fachlich zu prüfen. "
+            "Bewertungsnotizen werden nicht übernommen."
+        )
+        if st.button("Aus relevanten Patenten neu zusammenstellen", key='recompile_whitepaper'):
+            st.session_state['whitepaper_review_snapshot'] = compile_relevant_records(df, reviews)
+            st.session_state.pop('whitepaper_ollama_result', None)
+            st.session_state.pop('whitepaper_ollama_selection', None)
+            st.session_state.pop('whitepaper_claude_result', None)
+            st.session_state.pop('whitepaper_claude_selection', None)
+        snapshot = st.session_state.get('whitepaper_review_snapshot')
+        if snapshot is None:
+            st.info("Zum Erstellen der Momentaufnahme auf „Aus relevanten Patenten neu zusammenstellen“ klicken.")
+            return
+        if snapshot['missing']:
+            missing = ', '.join(f"{key[2]} ({key[0]} · {key[1]})" for key in snapshot['missing'])
+            st.warning(f"Relevant bewertet, aber in den geladenen Daten nicht gefunden: {missing}")
+        if not snapshot['records']:
+            st.info("Keine verfügbaren Datensätze mit gespeicherter Bewertung „Relevant“ gefunden.")
+            return
+        st.caption(
+            f"{len(snapshot['records'])} verfügbare Quelldatensätze in dieser Momentaufnahme. "
+            "Änderungen an Bewertungen werden erst beim erneuten Zusammenstellen übernommen."
+        )
+        record_keys = {(p['source'], p['record_level'], p['patent_id']) for p in snapshot['records']}
+        transferstand_keys = {('Orbit/FAMPAT', 'Patent Family', patent_id)
+                              for patent_id in TRANSFERSTAND_FAMILY_IDS}
+        if not snapshot['missing'] and record_keys == transferstand_keys:
+            st.subheader("2.3 Transferstand")
+            st.markdown(f"#### {TRANSFERSTAND_TITLE}\n\n{TRANSFERSTAND_TEXT}")
+            with st.expander("LaTeX für Abschnitt 2.3 kopieren"):
+                st.code(build_transferstand_latex(), language="latex")
+            st.markdown("#### Von der Erkennung zur Schutzreaktion")
+            st.plotly_chart(
+                build_transferstand_flow(), use_container_width=True,
+                config={'toImageButtonOptions': {
+                    'filename': 'transferstand_schutzreaktion', 'width': 950,
+                    'height': 290, 'scale': 2,
+                }},
+            )
+            st.caption(
+                "Vereinfachtes Funktionsschema: US20230410623 beschreibt eine Warnung, "
+                "die eine Reaktion der betroffenen Person ermöglichen soll. IN202441097265 "
+                "beschreibt einen automatischen Roboterstopp. Die Reaktionen können auch "
+                "kombiniert werden; nicht jede Kurzfassung beschreibt alle Schritte. "
+                "PNG-Export über das Kamerasymbol."
+            )
+            st.markdown("#### Schutzfunktionen in den 13 Patentfamilien")
+            st.plotly_chart(
+                build_transferstand_matrix(), use_container_width=True,
+                config={'toImageButtonOptions': {
+                    'filename': 'transferstand_schutzfunktionen', 'width': 900,
+                    'height': 515, 'scale': 2,
+                }},
+            )
+            st.caption(
+                "Redaktionelle Zuordnung anhand der Kurzfassungen; Mehrfachzuordnungen "
+                "sind möglich. Leere Felder bedeuten, dass die Funktion aus der "
+                "Kurzfassung nicht eindeutig hervorgeht. Die Grafik zeigt keinen "
+                "Nachweis für Wirksamkeit oder Reifegrad. PNG-Export über das Kamerasymbol."
+            )
+        else:
+            st.info(
+                "Die aktuelle Auswahl weicht von den 13 Patentfamilien im redaktionellen "
+                "Text für Abschnitt 2.3 ab. Für diese Auswahl steht die patentbasierte "
+                "Bestandsaufnahme unten zur Verfügung."
+            )
+        with st.expander("Jurisdiktionen der relevanten Patente", expanded=True):
+            figure = build_reviewed_jurisdiction_figure(snapshot['records'])
+            st.plotly_chart(
+                figure, use_container_width=True,
+                config={'toImageButtonOptions': {
+                    'filename': 'whitepaper_jurisdiktionen', 'width': 900,
+                    'height': figure.layout.height, 'scale': 2,
+                }},
+            )
+            st.caption(
+                f"Verteilung der manuell als relevant bewerteten Patentdatensätze nach "
+                f"Jurisdiktion (n = {len(snapshot['records'])}). Pro Datensatz wurde das "
+                "Präfix der im Dashboard verwendeten Patentnummer gezählt. EP steht für "
+                "das Europäische Patentamt. Die Zuordnung erlaubt keine Rückschlüsse "
+                "auf den Sitz der Anmelder oder die geografische Abdeckung der Patentfamilien."
+            )
+            st.caption("PNG-Export über das Kamerasymbol.")
+        with st.expander("KI-Zusammenfassung mit lokalem Ollama", expanded=True):
+            st.caption(
+                "Optional: Titel und Kurzfassungen der ausgewählten Datensätze werden an "
+                "Ollama auf 127.0.0.1:11434 gesendet. Bewertungsnotizen werden nicht gesendet. "
+                "Die KI-Ausgabe und alle Quellenangaben müssen fachlich geprüft werden."
+            )
+            if st.button("Lokale Ollama-Modelle laden", key='load_ollama_models'):
+                try:
+                    st.session_state['whitepaper_ollama_models'] = list_local_models()
+                except ValueError as exc:
+                    st.error(str(exc))
+            models = st.session_state.get('whitepaper_ollama_models', [])
+            if models:
+                model = st.selectbox("Lokales Modell", ['— auswählen —'] + models, key='whitepaper_ollama_model')
+                keys = [(p['source'], p['record_level'], p['patent_id']) for p in snapshot['records']]
+                selected = st.multiselect(
+                    "Patente für die KI-Zusammenfassung", keys, default=keys,
+                    format_func=lambda key: f"{key[2]} · {key[0]} · {key[1]}",
+                    key='whitepaper_ollama_selection',
+                    help="Die Auswahl betrifft nur die Ollama-Zusammenfassung, nicht die gespeicherten Bewertungen.",
+                )
+                if st.button("KI-Zusammenfassung erzeugen", key='generate_ollama_summary'):
+                    selected_set = set(selected)
+                    records = [p for p in snapshot['records']
+                               if (p['source'], p['record_level'], p['patent_id']) in selected_set]
+                    try:
+                        if model == '— auswählen —':
+                            raise ValueError('Bitte zuerst ein lokales Modell auswählen.')
+                        with st.spinner("Ollama erstellt die Zusammenfassung …"):
+                            result = generate_summary(records, model)
+                        st.session_state['whitepaper_ollama_result'] = {
+                            'result': result, 'selection': tuple(selected),
+                        }
+                    except ValueError as exc:
+                        st.error(str(exc))
+                saved = st.session_state.get('whitepaper_ollama_result')
+                if saved and saved['selection'] == tuple(selected) and saved['result']['model'] == model:
+                    result = saved['result']
+                    st.caption(f"KI-Entwurf · Modell: {result['model']} · Patentbasierte Aussagen, keine wissenschaftliche Evidenz")
+                    for paragraph in result['paragraphs']:
+                        st.write(paragraph['text'])
+                        st.caption("Quellen: " + format_ollama_sources(paragraph['sources']))
+                        for source in paragraph['sources']:
+                            st.caption(f"Originalbeleg {source['patent_id']}: „{source['quote']}“")
+                    st.markdown(RELEVANT_LIMITATIONS)
+                    st.code(build_ollama_latex(result), language="latex")
+                elif saved:
+                    st.info("Die Patent- oder Modellauswahl wurde geändert. Bitte die KI-Zusammenfassung erneut erzeugen.")
+            elif 'whitepaper_ollama_models' in st.session_state:
+                st.info("Keine lokal heruntergeladenen Ollama-Modelle gefunden.")
+        with st.expander("KI-Zusammenfassung mit Claude API"):
+            st.warning(
+                "Titel und Kurzfassungen der ausgewählten Patente werden an Anthropic übertragen. "
+                "Die API-Nutzung kann Kosten verursachen. Bewertungsnotizen werden nicht gesendet; "
+                "KI-Aussagen und Quellen müssen fachlich geprüft werden."
+            )
+            claude_model = st.text_input("Claude-Modell-ID", value=DEFAULT_CLAUDE_MODEL, key='whitepaper_claude_model')
+            api_key = st.text_input(
+                "Anthropic-API-Schlüssel", type="password", key='whitepaper_claude_api_key',
+                help="Optional, wenn ANTHROPIC_API_KEY in der Umgebung gesetzt ist. "
+                     "Das Passwortfeld wird nicht in Dateien gespeichert.",
+            )
+            claude_keys = [(p['source'], p['record_level'], p['patent_id']) for p in snapshot['records']]
+            claude_selected = st.multiselect(
+                "Patente für Claude", claude_keys, default=claude_keys,
+                format_func=lambda key: f"{key[2]} · {key[0]} · {key[1]}",
+                key='whitepaper_claude_selection',
+            )
+            consent = st.checkbox(
+                "Ich stimme der Übertragung dieser Quelldaten an Anthropic zu.",
+                key='whitepaper_claude_consent',
+            )
+            if st.button("Claude-Zusammenfassung erzeugen", key='generate_claude_summary'):
+                selected_set = set(claude_selected)
+                records = [p for p in snapshot['records']
+                           if (p['source'], p['record_level'], p['patent_id']) in selected_set]
+                try:
+                    if not consent:
+                        raise ValueError('Bitte die Übertragung an Anthropic zuerst bestätigen.')
+                    with st.spinner("Claude erstellt die Zusammenfassung …"):
+                        result = generate_claude_summary(
+                            records, claude_model, api_key or os.environ.get('ANTHROPIC_API_KEY', '')
+                        )
+                    st.session_state['whitepaper_claude_result'] = {
+                        'result': result, 'selection': tuple(claude_selected),
+                    }
+                except ValueError as exc:
+                    st.error(str(exc))
+            saved = st.session_state.get('whitepaper_claude_result')
+            if saved and saved['selection'] == tuple(claude_selected) and saved['result']['model'] == claude_model.strip():
+                result = saved['result']
+                st.caption(f"KI-Entwurf · Claude-Modell: {result['model']} · Patentbasierte Aussagen, keine wissenschaftliche Evidenz")
+                for paragraph in result['paragraphs']:
+                    st.write(paragraph['text'])
+                    st.caption("Quellen: " + format_ollama_sources(paragraph['sources']))
+                    for source in paragraph['sources']:
+                        st.caption(f"Originalbeleg {source['patent_id']}: „{source['quote']}“")
+                st.markdown(RELEVANT_LIMITATIONS)
+                st.code(build_ollama_latex(result), language="latex")
+            elif saved:
+                st.info("Die Patent- oder Modellauswahl wurde geändert. Bitte die Claude-Zusammenfassung erneut erzeugen.")
+        with st.expander("LaTeX-Text für Overleaf kopieren"):
+            st.caption(
+                "In die bestehende Sektion einfügen und fachlich überarbeiten. "
+                "Quellenlinks und Bewertungsnotizen sind nicht enthalten."
+            )
+            st.code(build_relevant_latex(snapshot), language="latex")
+        summary = build_relevant_summary(snapshot)
+        st.subheader("Patentbasierte Bestandsaufnahme")
+        st.markdown(RELEVANT_INTRO)
+        if summary['topics']:
+            st.markdown(
+                "Die Schlagwort- und IPC-basierte Erkennung des Dashboards liefert Hinweise "
+                "auf folgende Themenfelder (Mehrfachzuordnungen möglich; die Zuordnungen "
+                "sind nicht fachlich validiert):"
+            )
+            for field, refs in sorted(summary['topics'].items()):
+                st.write(f"**{field}:** {'; '.join(refs)}")
+        else:
+            st.write("Für diese Auswahl liegen keine erkannten Themenfelder vor.")
+        st.markdown(
+            "Die folgenden Beispiele enthalten vorhandene redaktionelle Zusammenfassungen "
+            "oder gekennzeichnete Originalauszüge; sie sind vor Übernahme fachlich zu prüfen."
+        )
+        for item in summary['items']:
+            if item['kind'] == 'editorial':
+                st.write(f"**{item['ref']}:** {item['text']}")
+            elif item['kind'] == 'extract':
+                st.write(f"**{item['ref']} – Originalauszug:** {item['text']}")
+            else:
+                st.write(f"**{item['ref']}:** Keine Kurzfassung verfügbar; Titel: {item['text']}")
+        st.markdown(RELEVANT_LIMITATIONS)
+        with st.expander("Quelldatensätze und vollständige Kurzfassungen"):
+            for patent in snapshot['records']:
+                st.markdown(f"#### {patent['patent_id']}")
+                st.caption(f"{patent['source']} · {patent['record_level']}")
+                st.write("**Titel:**", patent['title'] or "Kein Titel verfügbar.")
+                st.write("**Kurzfassung (Original):**", patent['abstract'] or "Keine Kurzfassung verfügbar.")
+                if patent['url'].startswith(('http://', 'https://')):
+                    st.link_button("Quelldokument öffnen", patent['url'])
+        return
+
+    st.caption("Feste redaktionelle Auswahl · unabhängige illustrative Abbildungen")
+    with st.expander("LaTeX-Text für Overleaf kopieren"):
+        st.caption(
+            "In die bestehende Sektion einfügen. Der Text enthält keine Abbildungen oder "
+            "Quellenlinks; wissenschaftliche Literatur und Praxiserfahrungen sind zu ergänzen."
+        )
+        st.code(build_whitepaper_latex(), language="latex")
+    st.markdown(WHITEPAPER_INTRO)
+    st.markdown(WHITEPAPER_STATE)
+    st.markdown(WHITEPAPER_METHOD)
+    st.plotly_chart(build_safety_concept_figure(), use_container_width=True)
+    st.caption(
+        "Abbildung 1: Vereinfachtes Analysemodell vom Wahrnehmen zur Reaktion. "
+        "Nicht jedes Patent beschreibt alle Schritte; Warnen ist nicht gleich Schutzabschaltung."
+    )
+    st.plotly_chart(build_patent_overview_figure(), use_container_width=True)
+    st.caption(
+        "Abbildung 2: Redaktionelle Zuordnung der ausgewählten Quelldatensätze zu den vier "
+        "Erkenntnissen. Die Zuordnung ist keine vollständige technische Klassifikation; "
+        "Familien und Veröffentlichungen können sich überschneiden."
+    )
+    st.markdown(WHITEPAPER_FINDINGS)
+    st.subheader("Ausgewählte Patentdokumente")
+
+    for patent in WHITEPAPER_PATENTS:
+        st.markdown(f"#### {patent['patent_id']} – {patent['heading']}")
+        st.caption(f"{patent['source']} · {patent['record_level']}")
+        st.markdown(
+            f"**Ansatz:** {patent['summary']}\n\n"
+            f"**Bedeutung für die AG:** {patent['relevance']}\n\n"
+            f"**Vertiefungsbedarf:** {patent['questions']}"
+        )
+        matches = df[
+            (df['source'] == patent['source'])
+            & (df['record_level'] == patent['record_level'])
+            & (df['patent_id'] == patent['patent_id'])
+        ]
+        if matches.empty:
+            st.caption("Quelldatensatz in den aktuell geladenen Daten nicht verfügbar.")
+        else:
+            record = matches.iloc[0]
+            title = record.get('title')
+            assignee = record.get('assignee')
+            details = [str(value).strip() for value in (title, assignee)
+                       if pd.notna(value) and str(value).strip()]
+            if details:
+                st.caption(' · '.join(details))
+            if pd.notna(record.get('url')) and str(record['url']).strip():
+                st.link_button("Quelldokument öffnen", str(record['url']))
+            else:
+                st.caption("Für diesen Quelldatensatz ist kein Link verfügbar.")
+
+def render_dashboard_guide():
+    """Explain the dashboard and its screening scores for researchers."""
+    st.header("📖 Dashboard & Score Guide")
+    st.info(
+        "The scores are automated screening aids, not expert decisions or legal conclusions. "
+        "A low score does not prove that a patent is irrelevant."
+    )
+
+    st.subheader("Getting started")
+    st.markdown("""
+1. Choose a **Source** or **Record Level** in the sidebar, then adjust the other filters.
+2. Explore the charts or open **Review Queue** to inspect individual records.
+3. Check the source record, score breakdown, and any workbook markers. Save your own
+   decision and evidence; use **Relevant**, **Watchlist**, or **All** to find saved work.
+4. Export records from **Details**, or export assessments from **Review Queue**.
+
+Hover over an ⓘ icon for an explanation and over chart marks for their values. Sidebar
+filters affect charts, tables, the review queue, and exports, but not the fixed
+editorial selection or the relevant-review snapshot in **Whitepaper**. Clearing an optional
+multi-select removes that restriction; selecting several Orbit markers requires **all**
+of them. Review search and queue selection further narrow the records shown in the queue.
+""")
+
+    st.subheader("Sources and what can be compared")
+    st.markdown("""
+| Source | Record level | Important context |
+|---|---|---|
+| Google Patents | Individual patent publications | The CSV may contain abstracts and IPC codes; availability varies. |
+| Orbit/FAMPAT | Patent families | The workbook provides family status and markers, but no IPC codes are currently imported. Its earliest family publication date is used as a filing-date proxy. |
+
+Publications and families can overlap, and repeated search hits can occur. Combined
+record counts are **not** counts of unique inventions. A family can contain multiple
+related publications. Legal status and grant information are source snapshots, not a
+current legal opinion.
+
+**Compare scores across sources cautiously.** Different languages, search strategies,
+record levels and available inputs affect the scores. They have not been calibrated or
+validated to make a fair cross-source ranking. Use them to prioritize review **within a
+source**, and verify individual records. Similar source averages do not prove that the
+scoring is equally accurate. The **Regulation & BAuA** tab shows input coverage by source.
+""")
+
+    st.subheader("Patent priority score (0–3)")
+    st.markdown("""
+The priority score is a weighted average of six automated 0–3 screening dimensions:
+
+| Dimension | Weight | What it estimates |
+|---|---:|---|
+| AI relevance | 20% | Signals of AI, machine learning, recognition, or related methods. |
+| Safety relevance | 25% | Signals of safety, hazards, protection, or occupational safety. |
+| Regulatory relevance | 20% | Potential relevance to AI and machinery regulation, inferred from technical signals. |
+| BAuA fit | 20% | Potential connection to BAuA's occupational and machine-safety topics. |
+| Market readiness | 10% | Simple signals of a concrete device or system; grant status or certain large assignees can also raise it. It does not prove market readiness. |
+| Criticality | 5% | Heuristic signals of potentially critical machinery or safety functions; not a risk assessment. |
+
+**Example:** if the six scores above are 2, 3, 2, 2, 1 and 2, respectively, the
+priority score is `(2 × 0.20) + (3 × 0.25) + (2 × 0.20) + (2 × 0.20) + (1 × 0.10) + (2 × 0.05) = 2.15`.
+Open **Score breakdown** in the Review Queue for the values for a specific record.
+
+| Priority score | Dashboard category |
+|---:|---|
+| 0–1.00 | Beobachten, geringe Prioritaet — observe, low priority |
+| >1.00–2.00 | Relevant, gelegentlich pruefen — check occasionally |
+| >2.00–2.50 | Hohe Relevanz — high relevance |
+| >2.50–3.00 | Strategischer Watchlist-Kandidat — strategic watchlist candidate |
+
+These labels are automatic suggestions, **not** researcher decisions. A strategic
+watchlist candidate is not automatically added to your saved watchlist.
+""")
+
+    st.subheader("How signals are detected")
+    st.markdown("""
+The model matches a limited set of **English and German keywords** in titles and
+abstracts, and uses IPC codes when available. It does not translate text. Wording,
+language, missing abstracts or IPC codes, and keyword matches without context can produce
+false positives or miss relevant patents. Orbit workbook markers are available for
+filtering and review but **do not change the score**.
+
+Machine reference and safety function are additional 0–3 signals used to derive other
+dimensions and the separate safety index. The estimated functional role
+(*Assistenzfunktion*, *Sicherheitsbauteil*, or *Unklar*) is also a heuristic, not a
+legal classification. Inspect the patent claims and source before drawing conclusions.
+""")
+
+    st.subheader("Industrial AI Safety Relevance Index (0–3)")
+    st.markdown("""
+This is a **separate** weighted screening index, emphasizing safety: safety function
+25%, machine reference 20%, safety relevance 20%, regulatory relevance 20%, and BAuA fit
+15%. It uses the same imperfect input signals and cross-source cautions as the priority
+score.
+
+| Safety index | Dashboard category |
+|---:|---|
+| 0 to <1.00 | Gruen: technischer Trend — technical trend |
+| 1.00 to <2.00 | Gelb: beobachten — observe |
+| 2.00 to <2.60 | Orange: vertieft analysieren — investigate |
+| 2.60–3.00 | Rot: strategische Watchlist — strategic watchlist |
+
+The color/category is not a safety certification, legal decision, or manually saved
+watchlist flag.
+""")
+
+    st.subheader("Dashboard tabs")
+    st.markdown("""
+| Tab | What it shows |
+|---|---|
+| **Trends** | Filtered record totals, filing and grant timelines, and score summaries by source. Missing grants are counted as “pending” but may have other or unknown legal status. |
+| **Review Queue** | Deduplicated source records to assess, save, search, and export. By default it groups records by source and ranks within each source. |
+| **Assignees** | Most frequent normalized applicant names and their original name variants. |
+| **Jurisdiction** | Record counts by jurisdiction inferred from patent-number prefixes; the map only shows selected countries. |
+| **Queries** | Search-query hit counts and duplicate-ID indicators; a record can occur in multiple queries. |
+| **Regulation & BAuA** | Score input coverage, categories, relevance profile and screening candidates grouped by source. |
+| **Family Intelligence** | Orbit/FAMPAT family legal status, member counts and workbook markers. |
+| **Competitive Intel** | Applicants, jurisdictions, filing-year activity and grant rates in the filtered dataset. |
+| **Abstract Intelligence** | Title-word frequencies and applicant/query coverage; the keyword chart uses titles, not abstracts. |
+| **Details** | Expandable records, source links, metadata, scores and available abstracts; export the filtered results. |
+| **Whitepaper** | A fixed editorial selection or an on-demand snapshot of manually relevant reviews, both independent of sidebar filters. |
+""")
+
+    st.subheader("Saved reviews and exports")
+    st.markdown("""
+Your decisions, rationale, tags, watchlist flags, and next actions are saved in
+`data/reviews.sqlite3` and reloaded on dashboard reruns. Back up that file; it does not
+contain the source patent data or your dashboard filters. Recalculating scores does not
+change your saved assessments.
+
+**Details** exports the filtered patent data and its search results, without review
+notes. **Review Queue** exports reviewed records, or watchlisted records when that queue
+is selected, subject to sidebar filters. The queue initially shows **Unreviewed**; choose
+another queue to see saved decisions. Clear filters if expected records are hidden.
+""")
 
 
 def main():
@@ -1356,7 +1918,7 @@ def main():
         st.sidebar.info(f"Filtered: {len(filtered_df)} of {len(df)} patents")
     
     # Tab navigation
-    tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10 = st.tabs([
+    tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10, whitepaper_tab, guide_tab = st.tabs([
         "📈 Trends",
         "📝 Review Queue",
         "🏢 Assignees",
@@ -1366,7 +1928,9 @@ def main():
         "👪 Family Intelligence",
         "🏆 Competitive Intel",
         "📝 Abstract Intelligence",
-        "📋 Details"
+        "📋 Details",
+        "📄 Whitepaper",
+        "📖 Guide"
     ])
     
     with tab1:
@@ -1399,6 +1963,12 @@ def main():
 
     with tab10:
         render_detail_table(filtered_df)
+
+    with whitepaper_tab:
+        render_whitepaper(df, reviews)
+
+    with guide_tab:
+        render_dashboard_guide()
     
     # Footer
     st.markdown("---")

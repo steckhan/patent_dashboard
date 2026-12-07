@@ -16,33 +16,36 @@ warnings.filterwarnings('ignore', category=FutureWarning, message='.*ChainedAssi
 TECHNOLOGY_FIELD_KEYWORDS = {
     'Industrial AI': [
         'industrial', 'production', 'manufacturing', 'factory', 'process optimization',
-        'quality control', 'intelligent system', 'autonomous machine'
+        'quality control', 'intelligent system', 'autonomous machine',
+        'industriell', 'industrieanlage', 'produktion', 'fertigung', 'intelligentes system'
     ],
     'Robotik': [
         'robot', 'robotic', 'cobot', 'collaborative robot', 'manipulator', 'robot fleet',
-        'drone'
+        'drone', 'roboter', 'robotik', 'drohne'
     ],
     'Maschinensicherheit': [
         'safety controller', 'safety function', 'emergency stop', 'protective',
         'safety monitoring', 'risk reduction', 'machine safety', 'hazard',
         'safety assurance', 'safety control', 'hazard prevention', 'autonomous machine',
-        'vehicle'
+        'vehicle', 'sicherheit', 'schutzvorrichtung', 'schutzeinrichtung',
+        'schutzfunktion', 'notabschaltung', 'not-aus', 'gefahr', 'kollision'
     ],
     'Computer Vision': [
         'computer vision', 'object recognition', 'instance segmentation',
-        'person recognition', 'image recognition', 'visual', 'camera', 'vision'
+        'person recognition', 'image recognition', 'visual', 'camera', 'vision',
+        'kamera', 'bildauswertung', 'bilderkennung', 'objekterkennung', 'personenerkennung'
     ],
     'Sensorik': [
         'sensor', 'sensor fusion', 'lidar', 'radar', 'camera', 'force sensor',
-        'wearable', 'perception'
+        'wearable', 'perception', 'sensorik', 'sensorfusion', 'wahrnehmung', 'kamera'
     ],
     'Human-Machine Interaction': [
         'human machine', 'human-machine', 'human feedback', 'operator',
-        'interface', 'assistance', 'assistive', 'trust'
+        'interface', 'assistance', 'assistive', 'trust', 'mensch-maschine', 'assistenz', 'bediener'
     ],
     'Predictive Maintenance': [
         'predictive maintenance', 'condition monitoring', 'fault prediction',
-        'digital twin', 'diagnostic'
+        'digital twin', 'diagnostic', 'vorausschauende wartung', 'zustandsüberwachung', 'digitaler zwilling'
     ],
     'Algorithmic Management': [
         'task assignment', 'fleet management', 'work allocation', 'performance monitoring',
@@ -53,46 +56,58 @@ TECHNOLOGY_FIELD_KEYWORDS = {
 AI_TERMS = [
     'artificial intelligence', 'machine learning', 'deep learning', 'neural network',
     'neural networks', 'computer vision', 'ai ', ' ai', 'ml ', ' ml', 'model',
-    'classification', 'object recognition', 'instance segmentation', 'sensor fusion'
+    'classification', 'object recognition', 'instance segmentation', 'sensor fusion',
+    'künstliche intelligenz', 'kuenstliche intelligenz', 'maschinelles lernen',
+    'maschinellen lern', 'neuronale netz', 'neuronalen netz', 'bildauswertung',
+    'bilderkennung', 'objekterkennung', 'personenerkennung', 'sensorfusion', 'klassifikation'
 ]
 
 ADAPTIVE_AI_TERMS = [
     'autonomous', 'adaptive', 'learning', 'decision', 'control', 'safety function',
-    'emergency', 'protective', 'real-time', 'perception'
+    'emergency', 'protective', 'real-time', 'perception', 'autonom', 'adaptiv',
+    'lernen', 'lernend', 'entscheidung', 'steuerung', 'schutzfunktion', 'wahrnehmung'
 ]
 
 SAFETY_TERMS = [
     'safety', 'emergency', 'protective', 'risk', 'hazard', 'collision', 'injury',
-    'danger', 'monitoring', 'health', 'ergonomic', 'exposure'
+    'danger', 'monitoring', 'health', 'ergonomic', 'exposure', 'sicherheit', 'schutz',
+    'gefahr', 'risiko', 'kollision', 'verletzung', 'überwachung', 'ueberwachung', 'arbeitsschutz'
 ]
 
 MACHINE_TERMS = [
     'machine', 'machinery', 'robot', 'vehicle', 'industrial', 'factory', 'production',
-    'manufacturing', 'equipment', 'workplace', 'work cell', 'fleet', 'autonomous machine'
+    'manufacturing', 'equipment', 'workplace', 'work cell', 'fleet', 'autonomous machine',
+    'maschine', 'roboter', 'fahrzeug', 'industrie', 'fertigung', 'arbeitsplatz', 'anlage'
 ]
 
 SAFETY_FUNCTION_TERMS = [
     'safety function', 'safety controller', 'emergency stop', 'shutdown', 'protective',
     'person recognition', 'object recognition', 'collision', 'protective field',
-    'monitoring', 'detection'
+    'monitoring', 'detection', 'sicherheitsfunktion', 'schutzfunktion', 'schutzvorrichtung',
+    'schutzeinrichtung', 'notabschaltung', 'not-aus', 'personenerkennung', 'objekterkennung',
+    'kollision', 'schutzfeld', 'überwachung', 'ueberwachung', 'erkennung'
 ]
 
 SAFETY_COMPONENT_TERMS = [
     'safety controller', 'safety function', 'emergency stop', 'shutdown',
     'protective', 'protective field', 'safety assurance', 'safety control',
     'hazard prevention', 'detecting hazards', 'detecting hazard', 'hazard detection',
-    'collision', 'person recognition'
+    'collision', 'person recognition', 'sicherheitsfunktion', 'schutzfunktion',
+    'schutzvorrichtung', 'schutzeinrichtung', 'notabschaltung', 'not-aus',
+    'schutzfeld', 'gefahrenerkennung', 'kollision', 'personenerkennung'
 ]
 
 ASSISTANCE_FUNCTION_TERMS = [
     'assistance', 'assistive', 'human feedback', 'operator', 'interface',
     'remote monitoring', 'tracking', 'recommendation', 'guidance', 'support',
-    'fleet management', 'task assignment'
+    'fleet management', 'task assignment', 'assistenz', 'bediener', 'schnittstelle',
+    'fernbedienung', 'empfehlung', 'unterstützung', 'unterstuetzung'
 ]
 
 MARKET_NEAR_TERMS = [
     'system', 'apparatus', 'device', 'platform', 'controller', 'chipset', 'fleet',
-    'industrial', 'vehicle', 'robot', 'machine'
+    'industrial', 'vehicle', 'robot', 'machine', 'vorrichtung', 'gerät', 'geraet',
+    'anlage', 'steuerung', 'industrie', 'fahrzeug', 'roboter', 'maschine'
 ]
 
 MAJOR_INDUSTRIAL_ASSIGNEES = [
@@ -312,7 +327,7 @@ def _clean_patent_data(df):
         df['title'] = df['title'].apply(lambda x: html.unescape(x) if isinstance(x, str) else x)
     
     # Extract jurisdiction from patent_id prefix
-    df['jurisdiction'] = df['patent_id'].apply(_extract_jurisdiction)
+    df['jurisdiction'] = df['patent_id'].apply(extract_jurisdiction)
     
     # Load assignee mapping once (vectorized)
     assignee_mapping = load_assignee_mapping()
@@ -345,8 +360,8 @@ def enrich_regulatory_scores(df):
     """
     Add heuristic BAuA, EU AI Act, and machinery-safety relevance fields.
 
-    Scoring uses title + abstract text (keyword matching) combined with
-    IPC/CPC classification codes where available.  Scores provide a
+    Scoring uses English and German title + abstract keywords combined with
+    IPC/CPC classification codes where available. Scores provide a
     transparent first-pass triage layer, not a substitute for expert review.
     """
     enriched = df.copy()
@@ -473,12 +488,13 @@ def _detect_technology_fields(text, ipc_set=None):
 def _score_ai_relevance(text, ipc_set=None):
     """Score 0-3: how strongly the patent involves AI/ML."""
     ipc_set = ipc_set or set()
-    ai_hits = _count_matches(text, AI_TERMS)
+    ai_hits = _count_matches(text, AI_TERMS) + bool(re.search(r'\bki\b', text))
     if ai_hits >= 2 and _contains_any(text, ADAPTIVE_AI_TERMS):
         score = 3
     elif ai_hits > 0:
         score = 2
-    elif _contains_any(text, ['data', 'recognition', 'classification', 'fusion', 'model', 'controller']):
+    elif _contains_any(text, ['data', 'recognition', 'classification', 'fusion', 'model', 'controller',
+                              'daten', 'erkennung', 'klassifizierung', 'steuerung']):
         score = 1
     else:
         score = 0
@@ -491,11 +507,14 @@ def _score_ai_relevance(text, ipc_set=None):
 def _score_safety_relevance(text, ipc_set=None):
     """Score 0-3: safety / Arbeitsschutz relevance."""
     ipc_set = ipc_set or set()
-    if _contains_any(text, ['emergency', 'collision', 'injury', 'protective', 'safety function', 'safety controller']):
+    if _contains_any(text, ['emergency', 'collision', 'injury', 'protective', 'safety function', 'safety controller',
+                            'notabschaltung', 'not-aus', 'kollision', 'verletzung', 'schutzvorrichtung',
+                            'schutzeinrichtung', 'schutzfunktion', 'sicherheitsfunktion']):
         score = 3
     elif _contains_any(text, SAFETY_TERMS) or (_contains_any(text, MACHINE_TERMS) and 'safety' in text):
         score = 2
-    elif _contains_any(text, ['assistance', 'operator', 'human feedback', 'ergonomic', 'monitoring']):
+    elif _contains_any(text, ['assistance', 'operator', 'human feedback', 'ergonomic', 'monitoring',
+                              'assistenz', 'bediener', 'ergonom']):
         score = 1
     else:
         score = 0
@@ -508,11 +527,13 @@ def _score_safety_relevance(text, ipc_set=None):
 def _score_machine_reference(text, ipc_set=None):
     """Score 0-3: proximity to physical machinery / industrial equipment."""
     ipc_set = ipc_set or set()
-    if _contains_any(text, ['robot', 'machinery', 'autonomous machine', 'industrial vehicle', 'work cell']):
+    if _contains_any(text, ['robot', 'machinery', 'autonomous machine', 'industrial vehicle', 'work cell',
+                            'roboter', 'maschinenanlage', 'autonome maschine', 'industriefahrzeug']):
         score = 3
-    elif _contains_any(text, ['machine', 'industrial', 'production', 'manufacturing', 'vehicle', 'equipment']):
+    elif _contains_any(text, ['machine', 'industrial', 'production', 'manufacturing', 'vehicle', 'equipment',
+                              'maschine', 'industrie', 'produktion', 'fertigung', 'fahrzeug', 'anlage']):
         score = 2
-    elif _contains_any(text, ['workplace', 'operator', 'fleet', 'process']):
+    elif _contains_any(text, ['workplace', 'operator', 'fleet', 'process', 'arbeitsplatz', 'bediener', 'prozess']):
         score = 1
     else:
         score = 0
@@ -532,7 +553,8 @@ def _score_safety_function(text, ai_score, ipc_set=None):
         score = 3
     elif _contains_any(text, SAFETY_FUNCTION_TERMS):
         score = 2
-    elif ai_score >= 2 and _contains_any(text, ['control', 'decision', 'monitoring', 'recognition']):
+    elif ai_score >= 2 and _contains_any(text, ['control', 'decision', 'monitoring', 'recognition',
+                                                'steuerung', 'entscheidung', 'überwachung', 'ueberwachung', 'erkennung']):
         score = 1
     else:
         score = 0
@@ -568,7 +590,8 @@ def _score_baua_fit(ai_score, safety_score, regulatory_score, machine_score, tex
         return 3
     if safety_score >= 2 or (ai_score >= 2 and machine_score >= 2):
         return 2
-    if _contains_any(text, ['workplace', 'operator', 'assistance', 'industrial', 'machine', 'human']):
+    if _contains_any(text, ['workplace', 'operator', 'assistance', 'industrial', 'machine', 'human',
+                            'arbeitsplatz', 'bediener', 'assistenz', 'industrie', 'maschine', 'mensch']):
         return 1
     return 0
 
@@ -577,7 +600,7 @@ def _score_market_readiness(text, assignee, is_granted):
     score = 0
     if _contains_any(text, MARKET_NEAR_TERMS):
         score = 2
-    elif _contains_any(text, ['method', 'process', 'technique']):
+    elif _contains_any(text, ['method', 'process', 'technique', 'verfahren', 'methode', 'prozess']):
         score = 1
     if is_granted or _contains_any(assignee, MAJOR_INDUSTRIAL_ASSIGNEES):
         score += 1
@@ -587,7 +610,8 @@ def _score_market_readiness(text, assignee, is_granted):
 def _score_criticality(text, machine_score, safety_function_score):
     high_risk_terms = [
         'collaborative robot', 'robot', 'autonomous machine', 'vehicle', 'collision',
-        'person recognition', 'protective', 'shutdown', 'emergency'
+        'person recognition', 'protective', 'shutdown', 'emergency', 'roboter', 'fahrzeug',
+        'kollision', 'personenerkennung', 'schutzvorrichtung', 'schutzeinrichtung', 'notabschaltung', 'not-aus'
     ]
     if safety_function_score >= 3 or _contains_any(text, high_risk_terms):
         return 3
@@ -631,7 +655,8 @@ def _relation_label(score):
 def _baua_action_field(baua_score, machine_score, safety_score, text):
     if baua_score >= 3 and machine_score >= 2:
         return 'B Produkt- und Maschinensicherheit'
-    if baua_score >= 2 and _contains_any(text, ['human', 'operator', 'workplace', 'assistance', 'interface']):
+    if baua_score >= 2 and _contains_any(text, ['human', 'operator', 'workplace', 'assistance', 'interface',
+                                                'mensch', 'bediener', 'arbeitsplatz', 'assistenz', 'schnittstelle']):
         return 'C Arbeitssysteme'
     if baua_score >= 2 or safety_score >= 2:
         return 'E Instrumente / KI-Bewertung'
@@ -703,13 +728,15 @@ def _score_comment(ai_score, safety_score, regulatory_score, baua_score, market_
     return ', '.join(drivers) if drivers else 'Keine starken Relevanzsignale aus Metadaten'
 
 
-def _extract_jurisdiction(patent_id):
+def extract_jurisdiction(patent_id):
     """
     Extract jurisdiction code from patent ID prefix.
     
     Patent ID prefixes:
     - US: United States
     - CN: China
+    - IN: India
+    - BR: Brazil
     - JP: Japan
     - EP: European Patent Office
     - DE: Germany
@@ -727,7 +754,7 @@ def _extract_jurisdiction(patent_id):
     
     prefix = patent_id[:2].upper()
     
-    known_jurisdictions = {'US', 'CN', 'JP', 'EP', 'DE', 'KR', 'WO'}
+    known_jurisdictions = {'US', 'CN', 'IN', 'BR', 'JP', 'EP', 'DE', 'KR', 'WO'}
     
     if prefix in known_jurisdictions:
         return prefix
